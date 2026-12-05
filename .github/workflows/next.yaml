@@ -1,4 +1,4 @@
-# Version: 2026-12-05 - Uppdaterad till Python 3.14, Node 24 (@v6), HACS-ignore och skarp felrapportering på Test Next
+# Version: 2026-12-05 - Universell mall: Python 3.14, Node 24 (@v6), HACS-ignore, villkorad mypy och säkrad Test Next
 name: Test Next
 
 on:
@@ -58,7 +58,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libpcap-dev
 
-          pip install pytest pytest-homeassistant-custom-component
+          pip install pytest pytest-cov pytest-homeassistant-custom-component mypy
           if [ -f requirements_test.txt ]; then pip install -r requirements_test.txt; fi
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
@@ -75,6 +75,11 @@ jobs:
               except Exception:
                   pass
               try:
+                  from probatio.compat import install_as_voluptuous
+                  install_as_voluptuous()
+              except Exception:
+                  pass
+              try:
                   import homeassistant.components.logger as _ha_logger
                   if not hasattr(_ha_logger, "_clear_logger_overwrites"):
                       _ha_logger._clear_logger_overwrites = lambda *a, **kw: None
@@ -84,14 +89,23 @@ jobs:
           pathlib.Path(site.getsitepackages()[0], "sitecustomize.py").write_text(code, encoding="utf-8")
           PY
 
+      - name: Static Type Check (mypy)
+        run: |
+          if [ -f "pyproject.toml" ]; then
+            echo "✅ Hittade pyproject.toml. Kör mypy..."
+            mypy --explicit-package-bases "custom_components/${{ env.COMPONENT }}"
+          else
+            echo "ℹ️ Ingen pyproject.toml hittades. Hoppar över mypy."
+          fi
+
       - name: Run Tests
         run: |
           if [ -d "tests" ]; then
             echo "✅ Hittade tester i roten. Kör..."
-            pytest tests
+            pytest tests -v
           elif [ -d "custom_components/${{ env.COMPONENT }}/tests" ]; then
             echo "✅ Hittade tester i komponenten. Kör..."
-            pytest "custom_components/${{ env.COMPONENT }}/tests"
+            pytest "custom_components/${{ env.COMPONENT }}/tests" -v
           else
             echo "⚠️ Inga tester hittades. Hoppar över test-steget."
           fi
