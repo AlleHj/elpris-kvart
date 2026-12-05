@@ -25,6 +25,14 @@ else:
 __all__ = ["MockConfigEntry", "async_fire_time_changed"]
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    """Lägger till riktat varningsfilter för internt HA Core aiohttp-brus utan att röra centrala pytest.ini."""
+    config.addinivalue_line(
+        "filterwarnings",
+        r"ignore:Setting custom ClientSession\.close attribute is discouraged:DeprecationWarning:homeassistant\.helpers\.aiohttp_client",
+    )
+
+
 @pytest.fixture(autouse=True)
 def restore_timezone() -> Generator[None]:
     """Återställer Home Assistants standardtidszon efter varje test."""
@@ -64,12 +72,10 @@ def mock_elpris_api_fixture() -> Generator[AsyncMock]:
 @pytest.fixture(autouse=True)
 def verify_no_deprecations_or_errors(
     caplog: pytest.LogCaptureFixture,
-    request: pytest.FixtureRequest,
 ) -> Generator[None]:
     """Kontrollerar caplog efter varje test och fäller utfasningsvarningar och oväntade ERROR."""
     yield
 
-    allow_error_log = request.node.get_closest_marker("allow_error_log") is not None
     deprecation_markers = (
         "detected that custom integration",
         "deprecated",
@@ -90,7 +96,7 @@ def verify_no_deprecations_or_errors(
                     f"{record.getMessage()}"
                 )
 
-        if not allow_error_log and record.levelno >= logging.ERROR:
+        if record.levelno >= logging.ERROR:
             pytest.fail(
                 f"Oväntad ERROR loggades under testet ({record.name}): "
                 f"{record.getMessage()}"

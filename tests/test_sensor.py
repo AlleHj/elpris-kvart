@@ -229,8 +229,9 @@ async def test_tomorrow_fetch_retry_interval_on_404(
     assert coordinator.update_interval == timedelta(minutes=30)
 
 
-@pytest.mark.allow_error_log
-async def test_elpris_api_client_responses() -> None:
+async def test_elpris_api_client_responses(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     """Testar ElprisApi.get_prices vid HTTP 200, 404, TimeoutError och nätverksfel."""
     mock_response = AsyncMock()
     mock_response.status = 200
@@ -259,6 +260,8 @@ async def test_elpris_api_client_responses() -> None:
     # ClientError returnerar None och loggar kontrollerat fel
     context_manager.__aenter__.side_effect = aiohttp.ClientError("Nätverksfel")
     assert await api.get_prices(date(2023, 10, 26)) is None
+    assert any(r.levelno == logging.ERROR for r in caplog.records)
+    caplog.clear()
 
     # Icke-lista i JSON-svar returnerar None utan krasch
     context_manager.__aenter__.side_effect = None
