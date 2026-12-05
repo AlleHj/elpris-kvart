@@ -2,18 +2,38 @@
 __pycache__/
 *.py[cod]
 *$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+*.dist-info/
+.env
+.venv
+env/
+venv/
+ENV/
 
-# VS Code
+# Test- och verktygscache
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# VS Code & OS
 .vscode/
 *.code-workspace
-
-# Mac
 .DS_Store
+Thumbs.db
 
-# Logs
+# Logs & Home Assistant
 *.log
-
-# Home Assistant
 .storage/
-!custom_components/elpris-kvart/
+!custom_components/elpris_kvart/
 
+# Lokala AI-agenter och arbetsdokument (skickas ej till GitHub)
+.agents/
+.agent/
+AGENTS.md
+docs/
