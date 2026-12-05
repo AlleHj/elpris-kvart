@@ -1,4 +1,4 @@
-# Version: 2026-12-05 - Universell mall: Python 3.14, Node 24 (@v6), HACS-ignore, villkorad mypy och säkrad Test Next
+# Version: 2026-12-05 - Python 3.14, Node 24 (@v6), HACS-ignore, ruff format-kontroll, ovillkorlig mypy och konfliktfritt Test Next
 name: Test Next
 
 on:
@@ -26,7 +26,7 @@ jobs:
           ignore: brands integration_categories
 
   lint:
-    name: Lint Code (Ruff)
+    name: Lint & Format (Ruff)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -37,8 +37,10 @@ jobs:
           python-version: "3.14"
       - name: Install Ruff
         run: pip install ruff
-      - name: Run Ruff
+      - name: Run Ruff Check
         run: ruff check .
+      - name: Run Ruff Format Check
+        run: ruff format --check .
 
   test-next:
     name: Test Next (Dev/Future)
@@ -58,54 +60,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libpcap-dev
 
-          pip install pytest pytest-cov pytest-homeassistant-custom-component mypy
-          if [ -f requirements_test.txt ]; then pip install -r requirements_test.txt; fi
+          echo "Cloning Home Assistant Core (dev) with built-in pytest-homeassistant..."
+          git clone --depth 1 -b dev https://github.com/home-assistant/core.git /tmp/ha-core
+          pip install /tmp/ha-core /tmp/ha-core/packages/pytest-homeassistant pytest-cov mypy aioresponses
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
-          echo "⚠️ Installing Home Assistant Dev/Nightly..."
-          pip install git+https://github.com/home-assistant/core.git@dev --upgrade --force-reinstall
-
-          # Säkerställ kompatibilitet mellan pytest-pluginet och HA Dev vid uppstart
-          python - << 'PY'
-          import pathlib, site, textwrap
-          code = textwrap.dedent("""\
-              try:
-                  import httpx2
-                  httpx2.alias_httpx()
-              except Exception:
-                  pass
-              try:
-                  from probatio.compat import install_as_voluptuous
-                  install_as_voluptuous()
-              except Exception:
-                  pass
-              try:
-                  import homeassistant.components.logger as _ha_logger
-                  if not hasattr(_ha_logger, "_clear_logger_overwrites"):
-                      _ha_logger._clear_logger_overwrites = lambda *a, **kw: None
-              except Exception:
-                  pass
-          """)
-          pathlib.Path(site.getsitepackages()[0], "sitecustomize.py").write_text(code, encoding="utf-8")
-          PY
-
       - name: Static Type Check (mypy)
-        run: |
-          if [ -f "pyproject.toml" ]; then
-            echo "✅ Hittade pyproject.toml. Kör mypy..."
-            mypy --explicit-package-bases "custom_components/${{ env.COMPONENT }}"
-          else
-            echo "ℹ️ Ingen pyproject.toml hittades. Hoppar över mypy."
-          fi
+        run: mypy --explicit-package-bases "custom_components/${{ env.COMPONENT }}"
 
       - name: Run Tests
-        run: |
-          if [ -d "tests" ]; then
-            echo "✅ Hittade tester i roten. Kör..."
-            pytest tests -v
-          elif [ -d "custom_components/${{ env.COMPONENT }}/tests" ]; then
-            echo "✅ Hittade tester i komponenten. Kör..."
-            pytest "custom_components/${{ env.COMPONENT }}/tests" -v
-          else
-            echo "⚠️ Inga tester hittades. Hoppar över test-steget."
-          fi
+        run: pytest tests -v

@@ -1,37 +1,41 @@
-# Version: 2025-12-19-rev18
-"""Constants for the Elpris Kvart integration."""
+# Version: 2026-12-05 - Tillagd versionskonstant, Platform-enum och svenska kommentarer
+"""Konstanter för Home Assistant-integrationen Elpris Kvart."""
+
+from homeassistant.const import Platform
 
 DOMAIN = "elpris_kvart"
-PLATFORMS = ["sensor"]
+PLATFORMS: list[Platform] = [Platform.SENSOR]
 
-# Integration Identity
+# Integrationsidentitet och versionsinformation (sw_version ska alltid vara str)
 INTEGRATION_NAME = "Elpris Kvart"
+INTEGRATION_VERSION: str = "1.4.0"
 MANUFACTURER = "Custom Elpris"
 MODEL = "Price API (SE)"
 
-# Default configuration values
+# Standardvärden för konfiguration
 DEFAULT_PRICE_AREA = "SE4"
 DEFAULT_SURCHARGE_ORE = 0.0
 PRICE_AREAS = ["SE1", "SE2", "SE3", "SE4"]
 
-# API details
+# API-inställningar
 API_BASE_URL = "https://www.elprisetjustnu.se/api/v1/prices"
+API_TIMEOUT_SECONDS = 20
 
-# Configuration keys
+# Konfigurationsnycklar
 CONF_PRICE_AREA = "price_area"
-CONF_SURCHARGE_ORE = "surcharge_ore"  # Surcharge is always configured in öre
+CONF_SURCHARGE_ORE = "surcharge_ore"  # Påslag anges alltid i öre/kWh i UI
 
-# Update timings
+# Tidsintervall för datahämtning
 DAILY_FETCH_HOUR = 14
 RETRY_INTERVAL_MINUTES = 30
 NORMAL_UPDATE_INTERVAL_HOURS = 1
 
-# Sensor attributes (Common)
+# Gemensamma sensorattribut
 ATTR_PRICE_AREA = "price_area"
 ATTR_LAST_API_UPDATE = "last_api_data_update"
 ATTR_RAW_TODAY = "raw_today"
 
-# Attributes for ÖRE sensors
+# Attribut för sensorer i öre/kWh
 ATTR_TOMORROW_PRICES_ORE = "tomorrow_hourly_prices_ore"
 ATTR_MIN_PRICE_TODAY_ORE = "min_price_today_ore"
 ATTR_MAX_PRICE_TODAY_ORE = "max_price_today_ore"
@@ -40,7 +44,7 @@ ATTR_MAX_PRICE_TOMORROW_ORE = "max_price_tomorrow_ore"
 ATTR_SPOT_PRICE_ORE_ON_SURCHARGE_SENSOR = "spot_price_ore"
 ATTR_SURCHARGE_APPLIED_ORE_ON_SURCHARGE_SENSOR = "surcharge_applied_ore"
 
-# Attributes for SEK sensors
+# Attribut för sensorer i SEK/kWh
 ATTR_TOMORROW_PRICES_SEK = "tomorrow_hourly_prices_sek"
 ATTR_MIN_PRICE_TODAY_SEK = "min_price_today_sek"
 ATTR_MAX_PRICE_TODAY_SEK = "max_price_today_sek"
@@ -49,6 +53,6 @@ ATTR_MAX_PRICE_TOMORROW_SEK = "max_price_tomorrow_sek"
 ATTR_SPOT_PRICE_SEK_ON_SURCHARGE_SENSOR = "spot_price_sek"
 ATTR_SURCHARGE_APPLIED_SEK_ON_SURCHARGE_SENSOR = "surcharge_applied_sek"
 
-# Icons
+# Ikoner
 ICON_CURRENCY_SEK = "mdi:currency-sek"
 ICON_SURCHARGE_DISPLAY = "mdi:cash-plus"
