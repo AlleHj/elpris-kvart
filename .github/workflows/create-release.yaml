@@ -1,3 +1,4 @@
+# Version: 2026-12-05 - Uppdaterad till actions/checkout@v6 och GitHub CLI (gh release create) utan Node-beroenden
 name: Create Release (Special)
 
 on:
@@ -11,41 +12,45 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: version-bump-${{ github.repository }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.inputs.branch }}
-          token: ${{ secrets.PAT_TOKEN }} # <--- FIX: Måste vara PAT för att pusha till main
+          ref: ${{ inputs.branch }}
+          token: ${{ secrets.PAT_TOKEN }}
           fetch-depth: 0
 
       - name: Bump Minor Version (y++)
         id: bump
         run: |
           MANIFEST=$(find custom_components -name manifest.json | head -n 1)
-          
+
           if [ -z "$MANIFEST" ]; then
-             echo "Error: Manifest not found"
-             exit 1
+            echo "Error: Manifest not found"
+            exit 1
           fi
 
-          CURRENT_VERSION=$(jq -r '.version' $MANIFEST)
+          CURRENT_VERSION=$(jq -r '.version' "$MANIFEST")
           IFS='.' read -r major minor patch <<< "$CURRENT_VERSION"
           NEW_MINOR=$((minor + 1))
           NEW_VERSION="$major.$NEW_MINOR.0"
-          
+
           echo "New Version: $NEW_VERSION"
-          
-          jq --arg v "$NEW_VERSION" '.version = $v' $MANIFEST > tmp.json && mv tmp.json $MANIFEST
-          
+
+          jq --arg v "$NEW_VERSION" '.version = $v' "$MANIFEST" > tmp.json && mv tmp.json "$MANIFEST"
+
           if [ -f README.md ]; then
-            sed -i "s/version-$CURRENT_VERSION-blue.svg/version-$NEW_VERSION-blue.svg/g" README.md
+            sed -i -E "s/(version-)$CURRENT_VERSION(-[a-zA-Z]+\.svg)/\1$NEW_VERSION\2/g" README.md
           fi
-          
-          echo "version=$NEW_VERSION" >> $GITHUB_OUTPUT
+
+          echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Commit Bump
         run: |
@@ -53,24 +58,21 @@ jobs:
           git config --global user.email "bot@noreply.github.com"
           git add .
           git commit -m "Release ${{ steps.bump.outputs.version }}"
-          # Vi använder force push för säkerhets skull om reglerna bråkar, 
-          # men PAT ska räcka om bypass är rätt inställt.
-          git push 
+          git push
 
       - name: Create Zip
         run: |
           cd custom_components
           DIR_NAME=$(ls -d */ | head -n 1 | tr -d /)
-          
+
           zip -r "../${DIR_NAME}_${{ steps.bump.outputs.version }}.zip" "$DIR_NAME" -x "*/__pycache__/*"
-          echo "ZIP_NAME=${DIR_NAME}_${{ steps.bump.outputs.version }}.zip" >> $GITHUB_ENV
+          echo "ZIP_NAME=${DIR_NAME}_${{ steps.bump.outputs.version }}.zip" >> "$GITHUB_ENV"
 
       - name: GitHub Release
-        uses: softprops/action-gh-release@v1
-        with:
-          tag_name: ${{ steps.bump.outputs.version }}
-          name: Release ${{ steps.bump.outputs.version }}
-          files: ${{ env.ZIP_NAME }}
-          draft: false
-          prerelease: false
-          token: ${{ secrets.PAT_TOKEN }} # <--- FIX: Bra att använda samma token här
+        env:
+          GH_TOKEN: ${{ secrets.PAT_TOKEN }}
+        run: |
+          gh release create "${{ steps.bump.outputs.version }}" "${{ env.ZIP_NAME }}" \
+            --target "${{ inputs.branch }}" \
+            --title "Release ${{ steps.bump.outputs.version }}" \
+            --generate-notes
