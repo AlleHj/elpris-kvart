@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Elpris Kvart",
+        "description": "{surcharge_help_text}",
+        "data": {
+          "price_area": "Electricity price area",
+          "surcharge_ore": "Surcharge (öre/kWh)"
+        }
+      }
+    },
+    "error": {
+      "invalid_input": "Invalid configuration values provided."
+    },
+    "abort": {
+      "already_configured": "This price area is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Elpris Kvart Options",
+        "description": "{surcharge_help_text}",
+        "data": {
+          "surcharge_ore": "Surcharge (öre/kWh)"
+        }
+      }
+    },
+    "error": {
+      "negative_surcharge": "Surcharge cannot be negative.",
+      "invalid_surcharge_format": "Surcharge must be a valid number."
+    }
+  }
+}

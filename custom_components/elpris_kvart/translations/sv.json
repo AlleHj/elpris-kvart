@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Elpris Kvart",
+        "description": "{surcharge_help_text}",
+        "data": {
+          "price_area": "Elområde",
+          "surcharge_ore": "Elpåslag (öre/kWh)"
+        }
+      }
+    },
+    "error": {
+      "invalid_input": "Ogiltiga konfigurationsvärden angavs."
+    },
+    "abort": {
+      "already_configured": "Detta elområde är redan konfigurerat."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Alternativ för Elpris Kvart",
+        "description": "{surcharge_help_text}",
+        "data": {
+          "surcharge_ore": "Elpåslag (öre/kWh)"
+        }
+      }
+    },
+    "error": {
+      "negative_surcharge": "Påslaget kan inte vara negativt.",
+      "invalid_surcharge_format": "Påslaget måste vara ett giltigt tal."
+    }
+  }
+}
