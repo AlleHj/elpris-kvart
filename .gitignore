@@ -32,8 +32,5 @@ Thumbs.db
 .storage/
 !custom_components/elpris_kvart/
 
-# Lokala AI-agenter och arbetsdokument (skickas ej till GitHub)
-.agents/
-.agent/
-AGENTS.md
+# Lokala arbetsdokument som skickas ej till GitHub
 docs/
