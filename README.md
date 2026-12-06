@@ -1,6 +1,6 @@
 # Elpris Kvart (Home Assistant Integration)
 
-![Version](https://img.shields.io/badge/version-1.5.0-blue.svg)
+![Version](https://img.shields.io/badge/version-1.5.1-blue.svg)
 ![Home Assistant](https://img.shields.io/badge/home%20assistant-component-orange.svg)
 
 **Elpris Kvart** är en anpassad integration (Custom Component) för Home Assistant som hämtar svenska elpriser (spotpriser) och presenterar dem med 15-minuters upplösning (kvartspriser). Integrationen hanterar automatiskt enhetsomvandling mellan SEK/kWh och öre/kWh, lägger på ditt konfigurerade elpåslag och visar priser både **exklusive** och **inklusive 25 % moms** samt **dagens snittpris** i dedikerade sensorer.
