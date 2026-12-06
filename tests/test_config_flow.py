@@ -1,4 +1,4 @@
-# Version: 2026-12-05 - Kompletta tester för ConfigFlow, OptionsFlow, full laddning och caplog-verifiering
+# Version: 2026-12-06 - Verifiering av oförändrade konfigurationsfält samt omladdning av momssensorer vid OptionsFlow
 """Tester för konfigurations- och alternativflödet i Elpris Kvart."""
 
 import logging
@@ -8,6 +8,7 @@ import pytest
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.elpris_kvart.const import (
     CONF_PRICE_AREA,
@@ -32,7 +33,7 @@ async def test_successful_config_flow_loads_full_integration(
     freezer: FrozenDateTimeFactory,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Testar att konfigurationsflödet skapar posten, laddar hela integrationen och loggar 0 fel."""
+    """Testar att konfigurationsflödet skapar posten med exakt 2 fält, laddar alla 13 sensorer och loggar 0 fel."""
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2023-10-25 12:00:00+00:00")
     mock_elpris_api.return_value = SAMPLE_PRICES
@@ -43,6 +44,10 @@ async def test_successful_config_flow_loads_full_integration(
     )
     assert result["type"] is data_entry_flow.FlowResultType.FORM
     assert result["step_id"] == "user"
+
+    # Säkerställ att inga extra inställningsval har tillkommit i formuläret
+    schema_field_names = {str(key) for key in result["data_schema"].schema}
+    assert schema_field_names == {CONF_PRICE_AREA, CONF_SURCHARGE_ORE}
 
     result2 = await hass.config_entries.flow.async_configure(
         result["flow_id"],
@@ -63,6 +68,10 @@ async def test_successful_config_flow_loads_full_integration(
     entry = result2["result"]
     assert entry.state is config_entries.ConfigEntryState.LOADED
     assert entry.runtime_data is not None
+
+    ent_reg = er.async_get(hass)
+    entries = er.async_entries_for_config_entry(ent_reg, entry.entry_id)
+    assert len(entries) == 13
 
     # Verifiera explicit i caplog att inga ERROR eller deprecated-varningar loggats
     error_logs = [r for r in caplog.records if r.levelno >= logging.ERROR]
@@ -125,7 +134,7 @@ async def test_options_flow_updates_surcharge_and_reloads(
     freezer: FrozenDateTimeFactory,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Testar att OptionsFlow uppdaterar påslaget, laddar om integrationen och uppdaterar sensorer."""
+    """Testar att OptionsFlow har exakt 1 fält och uppdaterar påslag både exkl. och inkl. moms."""
     await hass.config.async_set_time_zone("UTC")
     freezer.move_to("2023-10-25 12:00:00+00:00")
     mock_elpris_api.return_value = SAMPLE_PRICES
@@ -142,6 +151,8 @@ async def test_options_flow_updates_surcharge_and_reloads(
     init_result = await hass.config_entries.options.async_init(entry.entry_id)
     assert init_result["type"] is data_entry_flow.FlowResultType.FORM
     assert init_result["step_id"] == "init"
+    options_field_names = {str(key) for key in init_result["data_schema"].schema}
+    assert options_field_names == {CONF_SURCHARGE_ORE}
 
     save_result = await hass.config_entries.options.async_configure(
         init_result["flow_id"],
@@ -154,7 +165,14 @@ async def test_options_flow_updates_surcharge_and_reloads(
 
     surcharge_state = hass.states.get("sensor.elpris_kvart_se3_spotpris_paslag_ore_kwh")
     assert surcharge_state is not None
-    assert float(surcharge_state.state) == 25.5
+    assert float(surcharge_state.state) == pytest.approx(25.5)
+
+    surcharge_vat_state = hass.states.get(
+        "sensor.elpris_kvart_se3_spotpris_paslag_inkl_moms_ore_kwh"
+    )
+    assert surcharge_vat_state is not None
+    # 25.5 * 1.25 = 31.875 -> 31.88 (avrundat till 2 decimaler)
+    assert float(surcharge_vat_state.state) == pytest.approx(31.88)
 
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 

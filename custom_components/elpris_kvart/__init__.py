@@ -1,4 +1,4 @@
-# Version: 2026-12-05 - Infört runtime_data, CONFIG_SCHEMA, specifik felhantering utan noqa samt strikt typning och svenska kommentarer
+# Version: 2026-12-06 - Direkt uträkning av dygnsmedelpris vid prisnedladdning i koordinatorn samt dynamisk sw_version
 """Huvudmodul för Home Assistant-integrationen Elpris Kvart."""
 
 import logging
@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -23,6 +24,7 @@ from .const import (
     DEFAULT_PRICE_AREA,
     DOMAIN,
     INTEGRATION_NAME,
+    INTEGRATION_VERSION,
     NORMAL_UPDATE_INTERVAL_HOURS,
     PLATFORMS,
     RETRY_INTERVAL_MINUTES,
@@ -32,6 +34,8 @@ _LOGGER = logging.getLogger(__name__)
 
 # Integrationen konfigureras uteslutande via ConfigEntry i UI
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+DAILY_AVERAGE_ROUNDING_DECIMALS = 2
 
 type ElprisKvartConfigEntry = ConfigEntry[ElprisDataUpdateCoordinator]
 
@@ -47,8 +51,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ElprisKvartConfigEntry) 
         True när koordinatorn har initierats och plattformarna har satts upp.
     """
     price_area = str(entry.data.get(CONF_PRICE_AREA, DEFAULT_PRICE_AREA))
+    integration = await async_get_integration(hass, DOMAIN)
+    sw_version = (
+        str(integration.version)
+        if integration.version is not None
+        else INTEGRATION_VERSION
+    )
 
-    coordinator = ElprisDataUpdateCoordinator(hass, price_area, entry)
+    coordinator = ElprisDataUpdateCoordinator(
+        hass, price_area, entry, sw_version=sw_version
+    )
     await coordinator.async_config_entry_first_refresh()
 
     # Lagra koordinatorn typat i entry.runtime_data enligt HA 2026-standard
@@ -164,13 +176,14 @@ class ElprisApi:
 class ElprisDataUpdateCoordinator(
     DataUpdateCoordinator[dict[DateObject, list[dict[str, Any]]]]
 ):
-    """Koordinator som hanterar hämtning, validering och cachning av elprisdata."""
+    """Koordinator som hanterar hämtning, validering, snittberäkning och cachning av elprisdata."""
 
     def __init__(
         self,
         hass: HomeAssistant,
         price_area: str,
         entry: ConfigEntry[Any],
+        sw_version: str = INTEGRATION_VERSION,
     ) -> None:
         """Initierar datakoordinatorn för det valda elområdet.
 
@@ -178,12 +191,15 @@ class ElprisDataUpdateCoordinator(
             hass: Home Assistant-instansen.
             price_area: Valt svenskt elområde (SE1–SE4).
             entry: Konfigurationsposten som äger koordinatorn.
+            sw_version: Integrationens versionssträng för DeviceInfo.
         """
         self.api = ElprisApi(async_get_clientsession(hass), price_area)
         self.price_area = price_area
+        self.sw_version: str = sw_version
         self._entry = entry
 
         self.all_prices: dict[DateObject, list[dict[str, Any]]] = {}
+        self.daily_average_ore: dict[DateObject, float] = {}
         self.tomorrow_prices_successfully_fetched_for_date: DateObject | None = None
         self.last_api_call_timestamp: DateTimeObject | None = None
 
@@ -196,6 +212,46 @@ class ElprisDataUpdateCoordinator(
             name=f"{INTEGRATION_NAME} ({self.price_area})",
             update_interval=self._current_update_interval,
         )
+
+    @staticmethod
+    def calculate_average_ore(prices_list: list[dict[str, Any]]) -> float | None:
+        """Beräknar dygnets medelspotpris i öre/kWh exklusive moms utifrån prislistan.
+
+        Args:
+            prices_list: Validerad lista med prisposter innehållande SEK_per_kWh.
+
+        Returns:
+            Snittpriset i öre/kWh avrundat till 2 decimaler, eller None om giltiga värden saknas.
+        """
+        if not prices_list:
+            return None
+
+        valid_ore_values: list[float] = []
+        for item in prices_list:
+            try:
+                valid_ore_values.append(float(item["SEK_per_kWh"]) * 100.0)
+            except (KeyError, TypeError, ValueError):
+                continue
+
+        if not valid_ore_values:
+            return None
+
+        return round(
+            sum(valid_ore_values) / len(valid_ore_values),
+            DAILY_AVERAGE_ROUNDING_DECIMALS,
+        )
+
+    def _update_cached_daily_average(self, target_date: DateObject) -> None:
+        """Beräknar och sparar dygnssnittet i öre/kWh direkt för angivet datum.
+
+        Args:
+            target_date: Datumet vars dygnsmedelpris ska uppdateras i cachen.
+        """
+        avg_ore = self.calculate_average_ore(self.all_prices.get(target_date, []))
+        if avg_ore is not None:
+            self.daily_average_ore[target_date] = avg_ore
+        else:
+            self.daily_average_ore.pop(target_date, None)
 
     def _parse_and_validate_prices(
         self,
@@ -264,7 +320,7 @@ class ElprisDataUpdateCoordinator(
         return [entry for _, entry in parsed_entries]
 
     async def _async_update_data(self) -> dict[DateObject, list[dict[str, Any]]]:
-        """Hämtar elpriser för idag och imorgon samt städar ut gammal historik.
+        """Hämtar elpriser för idag och imorgon, beräknar dygnsmedelpris direkt och städar gammal data.
 
         Returns:
             Ett uppslagsverk med datum som nyckel och sorterade prislistor som värde.
@@ -279,7 +335,7 @@ class ElprisDataUpdateCoordinator(
         normal_interval = timedelta(hours=NORMAL_UPDATE_INTERVAL_HOURS)
         retry_interval = timedelta(minutes=RETRY_INTERVAL_MINUTES)
 
-        # Hämta dagens priser om de ännu inte finns i cache
+        # Hämta dagens priser om de ännu inte finns i cache och räkna ut snittet direkt
         if (
             today_local_date not in self.all_prices
             or not self.all_prices[today_local_date]
@@ -290,6 +346,7 @@ class ElprisDataUpdateCoordinator(
                 self.all_prices[today_local_date] = self._parse_and_validate_prices(
                     prices_today_raw, today_local_date
                 )
+                self._update_cached_daily_average(today_local_date)
             else:
                 _LOGGER.warning(
                     "Kunde inte hämta dagens elpriser för %s.", today_local_date
@@ -312,6 +369,7 @@ class ElprisDataUpdateCoordinator(
                 self.all_prices[tomorrow_local_date] = self._parse_and_validate_prices(
                     prices_tomorrow_raw, tomorrow_local_date
                 )
+                self._update_cached_daily_average(tomorrow_local_date)
                 self.tomorrow_prices_successfully_fetched_for_date = tomorrow_local_date
                 _LOGGER.info(
                     "Hämtade %d prisposter för imorgon (%s).",
@@ -358,7 +416,7 @@ class ElprisDataUpdateCoordinator(
             if self.update_interval != normal_interval:
                 self.update_interval = normal_interval
 
-        # Rensa bort prishistorik äldre än i förrgår för att undvika minnestillväxt
+        # Rensa bort prishistorik och snittpriser äldre än i förrgår
         day_before_yesterday = today_local_date - timedelta(days=2)
         keys_to_delete = [
             date_key for date_key in self.all_prices if date_key < day_before_yesterday
@@ -367,6 +425,11 @@ class ElprisDataUpdateCoordinator(
             _LOGGER.debug("Rensar gammal prisdata för datum: %s", keys_to_delete)
             for key_to_delete in keys_to_delete:
                 self.all_prices.pop(key_to_delete, None)
+                self.daily_average_ore.pop(key_to_delete, None)
+
+        # Säkerställ att dygnssnitt finns beräknat för samtliga kvarvarande datum i cachen
+        for cached_date in list(self.all_prices):
+            self._update_cached_daily_average(cached_date)
 
         if not self.all_prices.get(today_local_date):
             _LOGGER.warning(

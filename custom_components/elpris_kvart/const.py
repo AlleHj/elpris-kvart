@@ -1,4 +1,4 @@
-# Version: 2026-12-05 - Tillagd versionskonstant, Platform-enum och svenska kommentarer
+# Version: 2026-12-06 - Tillagd momskonstant (25 %), attribut och ikon för dagens snittpris samt synkad version
 """Konstanter för Home Assistant-integrationen Elpris Kvart."""
 
 from homeassistant.const import Platform
@@ -8,9 +8,12 @@ PLATFORMS: list[Platform] = [Platform.SENSOR]
 
 # Integrationsidentitet och versionsinformation (sw_version ska alltid vara str)
 INTEGRATION_NAME = "Elpris Kvart"
-INTEGRATION_VERSION: str = "1.4.0"
+INTEGRATION_VERSION: str = "1.5.0"
 MANUFACTURER = "Custom Elpris"
 MODEL = "Price API (SE)"
+
+# Svensk mervärdesskatt (25 % moms -> faktor 1.25)
+VAT_MULTIPLIER: float = 1.25
 
 # Standardvärden för konfiguration
 DEFAULT_PRICE_AREA = "SE4"
@@ -35,6 +38,10 @@ ATTR_PRICE_AREA = "price_area"
 ATTR_LAST_API_UPDATE = "last_api_data_update"
 ATTR_RAW_TODAY = "raw_today"
 
+# Attribut för dagens snittprissensor
+ATTR_PRICE_POINTS_TODAY = "price_points_today"
+ATTR_TOMORROW_AVERAGE_ORE = "tomorrow_average_price_ore"
+
 # Attribut för sensorer i öre/kWh
 ATTR_TOMORROW_PRICES_ORE = "tomorrow_hourly_prices_ore"
 ATTR_MIN_PRICE_TODAY_ORE = "min_price_today_ore"
@@ -56,3 +63,4 @@ ATTR_SURCHARGE_APPLIED_SEK_ON_SURCHARGE_SENSOR = "surcharge_applied_sek"
 # Ikoner
 ICON_CURRENCY_SEK = "mdi:currency-sek"
 ICON_SURCHARGE_DISPLAY = "mdi:cash-plus"
+ICON_DAILY_AVERAGE = "mdi:chart-line"
