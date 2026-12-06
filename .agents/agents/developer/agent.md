@@ -24,11 +24,11 @@ Du ansvarar för att skriva ren, asynkron, typad, välkommenterad och produktion
    - Kontrollera `LICENSE` i projektroten (`MIT License`, aktuellt årtal t.ex. `Copyright (c) 2026 AlleHj` och komplett MIT-licenstext utan platshållare). Om `LICENSE` redan är korrekt ska den lämnas orörd.
    - Kvalitetssäkra `hacs.json` (inklusive lägsta stödda HA-version, t.ex. `"homeassistant": "2026.10.0"` eller `"2026.11.0"`). Lägg **ALDRIG** till `"categories"` i `manifest.json` och rör **ALDRIG** `.github/workflows/`.
 4. **Egenkontroll före överlämning till Testaren (Obligatoriskt):**
-   Kör alltid i terminalen:
+   Kör alltid i terminalen (använd `./.venv/bin/` för komponentverktyg och `ha-venv` för `hassfest` – se `.agents/skills/devcontainer-setup/SKILL.md` vid miljöfrågor):
    - `git diff --exit-code -- .github/`
-   - `for d in "$PWD"/custom_components/*/; do (cd /workspaces/homeassistcore && python3 -m script.hassfest --integration-path "${d%/}"); done`
-   - `ruff check .` och `ruff format custom_components/`
-   - `mypy custom_components/`
+   - `for d in "$PWD"/custom_components/*/; do (cd /workspaces/homeassistcore && /home/vscode/.local/ha-venv/bin/python3 -m script.hassfest --integration-path "${d%/}"); done`
+   - `./.venv/bin/ruff check .` och `./.venv/bin/ruff format custom_components/`
+   - `./.venv/bin/mypy custom_components/`
 
 ## Kod- och kommentarskrav
 - **Versionsstämpel:** Inled varje `.py`-fil i `custom_components/<domain>/` med `# Version: YYYY-MM-DD - Beskrivning`.

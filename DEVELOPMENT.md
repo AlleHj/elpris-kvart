@@ -9,35 +9,34 @@ Vi följer Home Assistants officiella struktur för utveckling. För instruktion
 
 ---
 
-## 2. Installera testverktyg
+## 2. Skapa isolerad virtuell miljö (`.venv`) i repot
 
-För att kunna köra testerna krävs biblioteket `pytest-homeassistant-custom-component`.
-Kör följande i terminalen:
-
-```bash
-pip install pytest-homeassistant-custom-component
-```
-
-Om filen `requirements_test.txt` finns i roten, kör även:
+Installera **aldrig** testberoenden för en custom integration i containerns `(ha-venv)`. Skapa alltid en lokal `.venv` i repots rotmapp (`/workspaces/elpris_kvart`):
 
 ```bash
-pip install -r requirements_test.txt
+cd /workspaces/elpris_kvart
+uv venv .venv
+source .venv/bin/activate
+uv pip install pytest-homeassistant-custom-component ruff mypy
+if [ -f requirements_test.txt ]; then uv pip install -r requirements_test.txt; fi
+if [ -f requirements.txt ]; then uv pip install -r requirements.txt; fi
 ```
+
+*(Om `uv` saknas i miljön, använd `python3 -m venv .venv` och `pip install`.)*
 
 ---
 
-## 3. Länka integrationen (Symlink)
+## 3. Länka integrationen (Symlink) & starta Home Assistant Core
 
-När du kör i en Dev Container (t.ex. `homeassistcore`) måste vi skapa en symbolisk länk så att Core hittar din custom component utan att du behöver kopiera filer manuellt.
+Klona **aldrig** ett helt custom integration-repo direkt in i `/workspaces/homeassistcore/config/custom_components/`. Repot ska ligga under `/workspaces/elpris_kvart` och symlänkas in i Core.
 
 **Namn på denna komponent:** `elpris_kvart`
 
 ### Skapa länk
 
-Kör detta kommando för att länka in mappen:
-
 ```bash
-ln -s /workspaces/homeassistcore/config/elpris_kvart/custom_components/elpris_kvart /workspaces/homeassistcore/config/custom_components/
+mkdir -p /workspaces/homeassistcore/config/custom_components
+ln -sfn /workspaces/elpris_kvart/custom_components/elpris_kvart /workspaces/homeassistcore/config/custom_components/elpris_kvart
 ```
 
 ### Ta bort länk (Avlänka)
@@ -46,6 +45,14 @@ Om du behöver ta bort kopplingen, använd `unlink`. Använd **INTE** `rm` på s
 
 ```bash
 unlink /workspaces/homeassistcore/config/custom_components/elpris_kvart
+```
+
+### Starta Home Assistant Core manuellt
+
+Om `Tasks -> Run Task -> Home Assistant` saknas i VS Code, starta Home Assistant Core direkt via containerns `ha-venv` (använd **aldrig** repots lokala test-`.venv`):
+
+```bash
+/home/vscode/.local/ha-venv/bin/hass -c /workspaces/homeassistcore/config
 ```
 
 ---

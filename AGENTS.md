@@ -1,16 +1,20 @@
-# Version: 2026-12-05 - Globala projektregler för Home Assistant Custom Components och AI-agenter (centralt skydd av .github/workflows/)
+# Version: 2026-12-06 - Globala projektregler för Home Assistant Custom Components och AI-agenter (inkl. Dev Container-miljöregler)
 
 ## Projektöversikt och dynamisk domänidentifiering
 Detta repo innehåller en Home Assistant Custom Component placerad under `custom_components/<domain>/`.
 - Identifiera alltid aktivt `<domain>` genom att kontrollera mappnamnet under `custom_components/` eller domännamnet som anges i `docs/SPEC.md` / `manifest.json`.
-- Utveckling och verifiering sker i en isolerad Home Assistant Dev Container med Home Assistant Core tillgängligt i `/workspaces/homeassistcore`.
+- **Dev Container & Python-miljöer (Kritiskt):**
+  - Fristående custom integration-repon ligger under `/workspaces/<repo_namn>` och symlänkas till `/workspaces/homeassistcore/config/custom_components/<domain>`. Klona **aldrig** ett repo direkt in i `/workspaces/homeassistcore/config/custom_components/`.
+  - **Två separata miljöer:** Kör alltid `pytest`, `ruff` och `mypy` via repots lokala `./.venv/bin/` (installera aldrig testberoenden i `ha-venv`). Kör `hass` och `hassfest` via Home Assistant Cores `/home/vscode/.local/ha-venv/bin/`.
+  - Se `.agents/skills/devcontainer-setup/SKILL.md` för fullständiga steg vid kloning, symlänkning, `.venv`-setup och manuell start av Home Assistant Core.
 - Samtliga filer under `.github/` (inklusive `.github/workflows/`), `.agents/`, `AGENTS.md`, `HelpAgents.md`, `DEVELOPMENT.md`, `LICENSE`, `pytest.ini` och `.gitignore` distribueras centralt från `AlleHj/ha-workflows`. **Ingen agent får någonsin skapa, redigera eller döpa om filer under `.github/`!**
 
 ## Rollisolering, modellval och filbehörigheter
-Arbetet utförs av tre specialiserade roller styrda av orkestreraren (`.agents/skills/build-team/SKILL.md`):
+Arbetet utförs av tre specialiserade roller styrda av orkestreraren (`.agents/skills/build-team/SKILL.md`), samt en fristående supportagent (`help`):
 - **Arkitekt (`.agents/agents/architect/agent.md`):** Äger `docs/SPEC.md` och skapar uppgifter i `docs/TASKS.md` (inklusive ett sista delmål för svensk `README.md` samt kontroll av `LICENSE` och `hacs.json`). Får **ALDRIG** skapa eller redigera filer i `custom_components/`, `tests/`, `.github/`, `README.md` eller `LICENSE`, och får **ALDRIG** lägga in uppgifter som innebär ändring av `.github/workflows/`. Rekommenderad modellnivå: tung resonemangsmodell (t.ex. Gemini 4 Neon / Hydrogen High) vid krav- och arkitekturarbete.
 - **Utvecklare (`.agents/agents/developer/agent.md`):** Äger `custom_components/<domain>/`, `hacs.json`, `README.md` samt (endast om den saknas eller är felaktig) `LICENSE`. Får **ALDRIG** redigera `.github/` (inklusive `.github/workflows/`), `docs/SPEC.md`, `docs/TASKS.md`, `docs/QA_REPORT.md`, `pytest.ini` eller `tests/`. Rekommenderad modellnivå: stark kodmodell (t.ex. Gemini 4 Neon / Claude Sonnet 5.5) vid ny kod, snabb/balanserad modell (t.ex. Gemini 4 Carbon) vid mindre fixar och dokumentation.
 - **Testare (`.agents/agents/tester/agent.md`):** Äger `tests/` och `docs/QA_REPORT.md` (samt vid absolut behov `pytest.ini`, men lägg lokala tredjepartsfilter i `tests/conftest.py` via `pytest_configure` så att centrala `pytest.ini` förblir orörd). Får **ALDRIG** redigera filer i `.github/` (inklusive `.github/workflows/`), `custom_components/`, `hacs.json`, `README.md`, `LICENSE` eller `docs/SPEC.md`. Rekommenderad modellnivå: snabb/balanserad modell (t.ex. Gemini 4 Carbon) för tester, `hassfest`/`pytest`/`ruff`/`mypy` samt verifiering av kodkommentarer, `README.md` och `LICENSE`; växla upp till tung modell vid svårfångade buggar.
+- **Support (`help`, `.agents/agents/help/agent.md`):** Fristående hjälpagent för användaren som svarar på frågor om miljön och agenterna samt kan hjälpa till med repo-setup via `.agents/skills/devcontainer-setup/SKILL.md`. Får **ALDRIG** ändra `custom_components/`, `tests/`, `docs/` eller `.github/`.
 
 ## Tekniska krav för Home Assistant (2026-standard)
 1. **Asynkron arkitektur:** All kod ska vara 100 % asynkron och fri från blockerande I/O i händelseloopen (`hass.async_add_executor_job` om synkrona bibliotek är oundvikliga). Använd `@callback` för synkrona tillstånds- och händelselyssnare.
@@ -37,14 +41,14 @@ Arbetet utförs av tre specialiserade roller styrda av orkestreraren (`.agents/s
    - Externa varningar från tredjepartspaket i `site-packages` (t.ex. internt i HA Core) som verifierat INTE orsakas av komponentens egen kod ska filtreras riktat via `pytest_configure` i `tests/conftest.py` så att `pytest` körs med **0 warnings** utan att den centralt synkade `pytest.ini` behöver ändras.
 
 ## Obligatoriska verifieringskommandon i Dev Container (ska spegla GitHub Actions CI)
-Kör alltid samtliga kommandon från projektets rotmapp innan ett delmål godkänns:
+Kör alltid samtliga kommandon från projektets rotmapp (`/workspaces/<repo_namn>`) innan ett delmål godkänns (`./.venv/bin/` för komponentverktyg, `ha-venv` för `hassfest`):
 - Kontroll att centrala workflow-filer är orörda:
   `git diff --exit-code -- .github/`
 - Hassfest-validering (`manifest.json`, `services.yaml`, `strings.json`, `translations/`):
-  `for d in "$PWD"/custom_components/*/; do (cd /workspaces/homeassistcore && python3 -m script.hassfest --integration-path "${d%/}"); done`
+  `for d in "$PWD"/custom_components/*/; do (cd /workspaces/homeassistcore && /home/vscode/.local/ha-venv/bin/python3 -m script.hassfest --integration-path "${d%/}"); done`
 - HACS- och JSON-strukturkontroll (`hacs.json` samt samtliga JSON-filer i komponenten):
-  `python3 -c 'import json, pathlib; h=json.loads(pathlib.Path("hacs.json").read_text()); assert "name" in h; [json.loads(p.read_text()) for p in pathlib.Path("custom_components").rglob("*.json")]'`
-- Linting av hela repot (exakt som CI): `ruff check .`
-- Formateringskontroll: `ruff format --check custom_components/ tests/`
-- Statisk typkontroll: `mypy custom_components/`
-- Enhetstester och täckning (med krav på 0 warnings): `pytest tests/ -v --cov=custom_components --cov-report=term-missing`
+  `./.venv/bin/python -c 'import json, pathlib; h=json.loads(pathlib.Path("hacs.json").read_text()); assert "name" in h; [json.loads(p.read_text()) for p in pathlib.Path("custom_components").rglob("*.json")]'`
+- Linting av hela repot (exakt som CI): `./.venv/bin/ruff check .`
+- Formateringskontroll: `./.venv/bin/ruff format --check custom_components/ tests/`
+- Statisk typkontroll: `./.venv/bin/mypy custom_components/`
+- Enhetstester och täckning (med krav på 0 warnings): `./.venv/bin/pytest tests/ -v --cov=custom_components --cov-report=term-missing`
