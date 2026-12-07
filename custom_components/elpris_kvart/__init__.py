@@ -1,7 +1,9 @@
-# Version: 2026-12-06 - Direkt uträkning av dygnsmedelpris vid prisnedladdning i koordinatorn samt dynamisk sw_version
+# Version: 2026-12-06 - Historikcache (LRU), WebSocket- och frontend-registrering samt direkt uträkning av dygnsmedelpris
 """Huvudmodul för Home Assistant-integrationen Elpris Kvart."""
 
+import asyncio
 import logging
+from collections import OrderedDict
 from datetime import date as DateObject
 from datetime import datetime as DateTimeObject
 from datetime import timedelta
@@ -20,15 +22,20 @@ from .const import (
     API_BASE_URL,
     API_TIMEOUT_SECONDS,
     CONF_PRICE_AREA,
+    CONF_SURCHARGE_ORE,
     DAILY_FETCH_HOUR,
     DEFAULT_PRICE_AREA,
+    DEFAULT_SURCHARGE_ORE,
     DOMAIN,
     INTEGRATION_NAME,
     INTEGRATION_VERSION,
+    MAX_HISTORY_CACHE_DAYS,
     NORMAL_UPDATE_INTERVAL_HOURS,
     PLATFORMS,
     RETRY_INTERVAL_MINUTES,
 )
+from .frontend import async_register_frontend
+from .websocket import async_register_websocket_commands
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,7 +55,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ElprisKvartConfigEntry) 
         entry: Konfigurationsposten som ska laddas.
 
     Returns:
-        True när koordinatorn har initierats och plattformarna har satts upp.
+        True när koordinatorn, WebSocket-API:et, kortet och plattformarna har satts upp.
     """
     price_area = str(entry.data.get(CONF_PRICE_AREA, DEFAULT_PRICE_AREA))
     integration = await async_get_integration(hass, DOMAIN)
@@ -57,6 +64,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ElprisKvartConfigEntry) 
         if integration.version is not None
         else INTEGRATION_VERSION
     )
+
+    # Registrera WebSocket-kommandon och det inbyggda Lovelace-kortet idempotent
+    async_register_websocket_commands(hass)
+    await async_register_frontend(hass, sw_version)
 
     coordinator = ElprisDataUpdateCoordinator(
         hass, price_area, entry, sw_version=sw_version
@@ -176,7 +187,7 @@ class ElprisApi:
 class ElprisDataUpdateCoordinator(
     DataUpdateCoordinator[dict[DateObject, list[dict[str, Any]]]]
 ):
-    """Koordinator som hanterar hämtning, validering, snittberäkning och cachning av elprisdata."""
+    """Koordinator som hanterar hämtning, validering, snittberäkning och historikcachning."""
 
     def __init__(
         self,
@@ -200,6 +211,10 @@ class ElprisDataUpdateCoordinator(
 
         self.all_prices: dict[DateObject, list[dict[str, Any]]] = {}
         self.daily_average_ore: dict[DateObject, float] = {}
+        self.history_cache: OrderedDict[DateObject, list[dict[str, Any]]] = (
+            OrderedDict()
+        )
+        self._history_locks: dict[DateObject, asyncio.Lock] = {}
         self.tomorrow_prices_successfully_fetched_for_date: DateObject | None = None
         self.last_api_call_timestamp: DateTimeObject | None = None
 
@@ -212,6 +227,89 @@ class ElprisDataUpdateCoordinator(
             name=f"{INTEGRATION_NAME} ({self.price_area})",
             update_interval=self._current_update_interval,
         )
+
+    def get_surcharge_ore(self) -> float:
+        """Returnerar konfigurerat elpåslag i öre/kWh exklusive moms.
+
+        Returns:
+            Påslaget som flyttal, eller DEFAULT_SURCHARGE_ORE vid ogiltigt värde.
+        """
+        raw_val = self._entry.options.get(
+            CONF_SURCHARGE_ORE,
+            self._entry.data.get(CONF_SURCHARGE_ORE, DEFAULT_SURCHARGE_ORE),
+        )
+        try:
+            return float(raw_val)
+        except (TypeError, ValueError):
+            return DEFAULT_SURCHARGE_ORE
+
+    def _store_in_history_cache(
+        self, target_date: DateObject, validated_prices: list[dict[str, Any]]
+    ) -> None:
+        """Lagrar en validerad dygnsprislista i LRU-cachen och trimmar äldsta poster vid behov.
+
+        Args:
+            target_date: Datumet som prislistan avser.
+            validated_prices: Validerad och kronologiskt sorterad prislista.
+        """
+        if not validated_prices:
+            return
+        self.history_cache[target_date] = validated_prices
+        self.history_cache.move_to_end(target_date)
+        while len(self.history_cache) > MAX_HISTORY_CACHE_DAYS:
+            oldest_date, _ = self.history_cache.popitem(last=False)
+            self._history_locks.pop(oldest_date, None)
+
+    async def async_get_prices_for_date(
+        self, target_date: DateObject
+    ) -> list[dict[str, Any]]:
+        """Hämtar validerade kvartspriser för valfritt datum (ur minnescache eller on-demand från API).
+
+        Args:
+            target_date: Datumet (historiskt, idag eller imorgon) som efterfrågas av dashboard-kortet.
+
+        Returns:
+            En sorterad lista med prisposter i SEK/kWh, eller en tom lista om priser saknas.
+        """
+        active_prices = self.all_prices.get(target_date)
+        if active_prices:
+            self._store_in_history_cache(target_date, active_prices)
+            return active_prices
+
+        cached_prices = self.history_cache.get(target_date)
+        if cached_prices:
+            self.history_cache.move_to_end(target_date)
+            return cached_prices
+
+        now_local = dt_util.now()
+        today_date = now_local.date()
+        tomorrow_date = today_date + timedelta(days=1)
+
+        # Framtida datum bortom morgondagen (eller morgondagen före kl. 14:00) finns ej publicerade
+        if target_date > tomorrow_date:
+            return []
+        if target_date == tomorrow_date and now_local.hour < DAILY_FETCH_HOUR:
+            return []
+
+        date_lock = self._history_locks.setdefault(target_date, asyncio.Lock())
+        async with date_lock:
+            # Dubbelkolla cachen efter att låset har erhållits
+            cached_after_lock = self.history_cache.get(target_date)
+            if cached_after_lock:
+                self.history_cache.move_to_end(target_date)
+                return cached_after_lock
+
+            raw_prices = await self.api.get_prices(target_date)
+            if not raw_prices:
+                return []
+
+            validated = self._parse_and_validate_prices(raw_prices, target_date)
+            if validated:
+                self._store_in_history_cache(target_date, validated)
+                if target_date in (today_date, tomorrow_date):
+                    self.all_prices[target_date] = validated
+                    self._update_cached_daily_average(target_date)
+            return validated
 
     @staticmethod
     def calculate_average_ore(prices_list: list[dict[str, Any]]) -> float | None:
@@ -343,9 +441,11 @@ class ElprisDataUpdateCoordinator(
             _LOGGER.info("Hämtar dagens elpriser för %s.", today_local_date)
             prices_today_raw = await self.api.get_prices(today_local_date)
             if prices_today_raw:
-                self.all_prices[today_local_date] = self._parse_and_validate_prices(
+                validated_today = self._parse_and_validate_prices(
                     prices_today_raw, today_local_date
                 )
+                self.all_prices[today_local_date] = validated_today
+                self._store_in_history_cache(today_local_date, validated_today)
                 self._update_cached_daily_average(today_local_date)
             else:
                 _LOGGER.warning(
@@ -366,9 +466,11 @@ class ElprisDataUpdateCoordinator(
             )
             prices_tomorrow_raw = await self.api.get_prices(tomorrow_local_date)
             if prices_tomorrow_raw:
-                self.all_prices[tomorrow_local_date] = self._parse_and_validate_prices(
+                validated_tomorrow = self._parse_and_validate_prices(
                     prices_tomorrow_raw, tomorrow_local_date
                 )
+                self.all_prices[tomorrow_local_date] = validated_tomorrow
+                self._store_in_history_cache(tomorrow_local_date, validated_tomorrow)
                 self._update_cached_daily_average(tomorrow_local_date)
                 self.tomorrow_prices_successfully_fetched_for_date = tomorrow_local_date
                 _LOGGER.info(
@@ -416,7 +518,7 @@ class ElprisDataUpdateCoordinator(
             if self.update_interval != normal_interval:
                 self.update_interval = normal_interval
 
-        # Rensa bort prishistorik och snittpriser äldre än i förrgår
+        # Rensa bort aktiv sensordata och snittpriser äldre än i förrgår
         day_before_yesterday = today_local_date - timedelta(days=2)
         keys_to_delete = [
             date_key for date_key in self.all_prices if date_key < day_before_yesterday

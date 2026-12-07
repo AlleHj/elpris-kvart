@@ -1,4 +1,4 @@
-# Version: 2026-12-05 - Borttagen utfasad CONNECTION_CLASS, moderniserad OptionsFlow, probatio-schema, strikt typning och svenska kommentarer
+# Version: 2026-12-06 - Borttagen utfasad CONNECTION_CLASS, moderniserad OptionsFlow, probatio-schema, strikt typning och svenska kommentarer
 """Konfigurations- och alternativflöde (ConfigFlow & OptionsFlow) för Elpris Kvart."""
 
 import logging

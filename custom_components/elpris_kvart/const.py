@@ -1,4 +1,4 @@
-# Version: 2026-12-06 - Tillagd momskonstant (25 %), attribut och ikon för dagens snittpris samt synkad version
+# Version: 2026-12-06 - Synkad version 1.6.0 samt konstanter för inbyggt Lovelace-kort och WebSocket-historik
 """Konstanter för Home Assistant-integrationen Elpris Kvart."""
 
 from homeassistant.const import Platform
@@ -8,12 +8,26 @@ PLATFORMS: list[Platform] = [Platform.SENSOR]
 
 # Integrationsidentitet och versionsinformation (sw_version ska alltid vara str)
 INTEGRATION_NAME = "Elpris Kvart"
-INTEGRATION_VERSION: str = "1.5.0"
+INTEGRATION_VERSION: str = "1.6.0"
 MANUFACTURER = "Custom Elpris"
 MODEL = "Price API (SE)"
 
 # Svensk mervärdesskatt (25 % moms -> faktor 1.25)
 VAT_MULTIPLIER: float = 1.25
+
+# Frontend-resurs och historikinställningar för inbyggt Lovelace-kort
+CARD_FILENAME = "elpris-kvart-card.js"
+CARD_URL_PATH = f"/{DOMAIN}/{CARD_FILENAME}"
+MAX_HISTORY_CACHE_DAYS = 90
+MAX_SUMMARY_DAYS = 31
+MAX_RANGE_DAYS = 31
+DEFAULT_SUMMARY_DAYS = 7
+
+# WebSocket-kommandon för dashboard-kortet
+WS_TYPE_CONFIG_INFO = f"{DOMAIN}/config_info"
+WS_TYPE_GET_DAY_PRICES = f"{DOMAIN}/get_day_prices"
+WS_TYPE_GET_PERIOD_SUMMARY = f"{DOMAIN}/get_period_summary"
+WS_TYPE_GET_RANGE_PRICES = f"{DOMAIN}/get_range_prices"
 
 # Standardvärden för konfiguration
 DEFAULT_PRICE_AREA = "SE4"
