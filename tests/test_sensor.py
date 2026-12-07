@@ -1,9 +1,11 @@
-# Version: 2026-12-06 - Kompletta tester för samtliga 13 sensorer (exkl./inkl. 25 % moms samt dagens snittpris)
+# Version: 2026-12-07 - Auto-bump-säker versionskontroll mot manifest.json samt tester för samtliga 13 sensorer
 """Tester för Elpris Kvart sensorer, momsberäkningar, dagens snittpris, koordinator och API-klient."""
 
+import json
 import logging
 from datetime import UTC, date, datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiohttp
 import pytest
@@ -22,6 +24,17 @@ from custom_components.elpris_kvart.const import (
 )
 
 from .conftest import MockConfigEntry, async_fire_time_changed
+
+MANIFEST_VERSION: str = str(
+    json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "custom_components"
+            / "elpris_kvart"
+            / "manifest.json"
+        ).read_text(encoding="utf-8")
+    )["version"]
+)
 
 MOCK_PRICES_UTC = [
     {
@@ -135,12 +148,12 @@ async def test_full_integration_all_13_sensors_device_info_and_unload(
     assert total_vat_ore.attributes["spot_price_ore"] == pytest.approx(250.0)
     assert total_vat_ore.attributes["surcharge_applied_ore"] == pytest.approx(12.5)
 
-    # Kontrollera DeviceInfo i enhetsregistret (särskilt att sw_version är str)
+    # Kontrollera DeviceInfo i enhetsregistret mot primärkällan manifest.json (auto-bump-säkert)
     device_reg = dr.async_get(hass)
     devices = dr.async_entries_for_config_entry(device_reg, config_entry.entry_id)
     assert len(devices) == 1
     device = devices[0]
-    assert device.sw_version == INTEGRATION_VERSION
+    assert device.sw_version == MANIFEST_VERSION
     assert isinstance(device.sw_version, str)
     assert device.entry_type is dr.DeviceEntryType.SERVICE
 
@@ -390,3 +403,34 @@ async def test_coordinator_parsing_edge_cases_and_cleanup(
     assert old_date not in coordinator.daily_average_ore
     assert coordinator.tomorrow_prices_successfully_fetched_for_date is None
     assert coordinator.update_interval == timedelta(hours=1)
+
+
+async def test_device_info_sw_version_fallback_when_manifest_version_missing(
+    hass: HomeAssistant,
+    mock_elpris_api: AsyncMock,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Verifierar att sw_version faller tillbaka på INTEGRATION_VERSION om integration.version saknas."""
+    await hass.config.async_set_time_zone("UTC")
+    freezer.move_to("2023-10-25 12:15:00+00:00")
+    mock_elpris_api.return_value = MOCK_PRICES_UTC
+
+    fake_integration = MagicMock()
+    fake_integration.version = None
+
+    config_entry = MockConfigEntry(domain=DOMAIN, data={CONF_PRICE_AREA: "SE2"})
+    config_entry.add_to_hass(hass)
+
+    with patch(
+        "custom_components.elpris_kvart.async_get_integration",
+        AsyncMock(return_value=fake_integration),
+    ):
+        assert await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    device_reg = dr.async_get(hass)
+    devices = dr.async_entries_for_config_entry(device_reg, config_entry.entry_id)
+    assert len(devices) == 1
+    assert devices[0].sw_version == INTEGRATION_VERSION
+    assert await hass.config_entries.async_unload(config_entry.entry_id)
+    await hass.async_block_till_done()

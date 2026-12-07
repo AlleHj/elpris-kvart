@@ -1,4 +1,4 @@
-# Version: 2026-12-06 - Synkad version 1.6.0 samt konstanter för inbyggt Lovelace-kort och WebSocket-historik
+# Version: 2026-12-07 - Synkad fallback-version 1.7.0 mot manifest.json för auto-bump-säker CI
 """Konstanter för Home Assistant-integrationen Elpris Kvart."""
 
 from homeassistant.const import Platform
@@ -6,9 +6,9 @@ from homeassistant.const import Platform
 DOMAIN = "elpris_kvart"
 PLATFORMS: list[Platform] = [Platform.SENSOR]
 
-# Integrationsidentitet och versionsinformation (sw_version ska alltid vara str)
+# Integrationsidentitet och fallback-version (primär version läses från manifest.json vid setup)
 INTEGRATION_NAME = "Elpris Kvart"
-INTEGRATION_VERSION: str = "1.6.0"
+INTEGRATION_VERSION: str = "1.7.0"
 MANUFACTURER = "Custom Elpris"
 MODEL = "Price API (SE)"
 
