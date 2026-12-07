@@ -1,4 +1,4 @@
-// Version: 2026-12-06 - Toppmodernt Lovelace-kort med valfri tidsperiod, interaktiv markering/zoom (brush + minimap) och visuell editor
+// Version: 2026-12-07 - Dynamisk korthöjd (rows: "auto") i Home Assistant Sections-vy, jämnhöga KPI-kort och brush-zoom
 /**
  * Inbyggt Lovelace Custom Card (<elpris-kvart-card>) och visuell kortredigerare
  * (<elpris-kvart-card-editor>) för Home Assistant-integrationen Elpris Kvart.
@@ -213,12 +213,17 @@ class ElprisKvartCard extends HTMLElement {
     return 7;
   }
 
+  /**
+   * Anger rutnätsinställningar för Home Assistants moderna Sections-vy (type: grid).
+   * Viktigt: rows måste vara "auto" (inte ett låst heltal) så att kortet anpassar sin
+   * höjd dynamiskt efter innehållet och aldrig överlappar efterföljande kort i sektionen.
+   * @returns {object} Grid-alternativ för Sections-layouten.
+   */
   getGridOptions() {
     return {
       columns: 12,
       min_columns: 6,
-      rows: 6,
-      min_rows: 4,
+      rows: "auto",
     };
   }
 
@@ -876,11 +881,17 @@ class ElprisKvartCard extends HTMLElement {
       <style>
         :host {
           display: block;
+          width: 100%;
+          height: auto;
+          box-sizing: border-box;
         }
         ha-card {
+          display: block;
+          width: 100%;
+          height: auto;
           position: relative;
           overflow: hidden;
-          padding: 18px;
+          padding: 16px;
           border-radius: var(--ha-card-border-radius, 18px);
           background: var(--ha-card-background, var(--card-background-color, #fff));
           color: var(--primary-text-color, #1f2937);
@@ -897,6 +908,7 @@ class ElprisKvartCard extends HTMLElement {
           opacity: 0.85;
         }
         .ek-stack {
+          container-type: inline-size;
           display: flex;
           flex-direction: column;
           gap: 12px;
@@ -1079,10 +1091,13 @@ class ElprisKvartCard extends HTMLElement {
         .ek-stat-card {
           position: relative;
           overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
           border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.18));
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.05));
           border-radius: 13px;
-          padding: 10px 12px;
+          padding: 9px 11px 9px 13px;
           min-width: 0;
         }
         .ek-stat-card::after {
@@ -1097,21 +1112,16 @@ class ElprisKvartCard extends HTMLElement {
         .ek-stat-low::after { background: var(--success-color, #2e7d32); }
         .ek-stat-avg::after { background: var(--primary-color, #03a9f4); }
         .ek-stat-high::after { background: var(--error-color, #d32f2f); }
-        .ek-stat-top {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 4px;
+        .ek-stat-label {
           font-size: 0.73rem;
+          font-weight: 500;
           color: var(--secondary-text-color, #6b7280);
-        }
-        .ek-stat-time {
-          font-family: monospace;
-          font-size: 0.72rem;
           white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
         .ek-stat-val-row {
-          margin-top: 4px;
+          margin-top: 3px;
           display: flex;
           align-items: baseline;
           gap: 4px;
@@ -1120,10 +1130,19 @@ class ElprisKvartCard extends HTMLElement {
         .ek-stat-val {
           font-size: 1.18rem;
           font-weight: 750;
+          line-height: 1.15;
         }
         .ek-stat-unit {
-          font-size: 0.73rem;
+          font-size: 0.72rem;
           color: var(--secondary-text-color, #6b7280);
+        }
+        .ek-stat-sub {
+          margin-top: 2px;
+          font-size: 0.71rem;
+          color: var(--secondary-text-color, #6b7280);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
         .ek-chart-bar {
           display: flex;
@@ -1198,12 +1217,27 @@ class ElprisKvartCard extends HTMLElement {
           font-size: 0.76rem;
         }
         .ek-empty {
-          padding: 28px 12px;
+          min-height: 190px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 24px 12px;
           text-align: center;
           border-radius: 12px;
           background: var(--secondary-background-color, rgba(127, 127, 127, 0.06));
           color: var(--secondary-text-color, #6b7280);
           font-size: 0.85rem;
+        }
+        @container (max-width: 440px) {
+          .ek-live-val {
+            font-size: 1.45rem;
+          }
+          .ek-stat-val {
+            font-size: 1.02rem;
+          }
+          .ek-stat-card {
+            padding: 8px 9px 8px 11px;
+          }
         }
         @media (max-width: 520px) {
           ha-card {
@@ -1345,46 +1379,40 @@ class ElprisKvartCard extends HTMLElement {
               : ""
           }
 
-          <!-- KPI-kort: Lägsta, Medel, Högsta -->
+          <!-- KPI-kort: Lägsta, Medel, Högsta (jämnhög staplad layout även i smala sektioner) -->
           ${
             cfg.show_stats_cards
               ? `
             <div class="ek-stats">
               <div class="ek-stat-card ek-stat-low">
-                <div class="ek-stat-top">
-                  <span>${this._state.viewMode === "7d" ? "Lägst (7d)" : isZoomed ? "Lägst (utsnitt)" : "Lägsta kvart"}</span>
-                  <span class="ek-stat-time">${escapeHtml(stats.minTime)}</span>
-                </div>
+                <div class="ek-stat-label">${this._state.viewMode === "7d" ? "Lägst (7d)" : isZoomed ? "Lägst (utsnitt)" : "Lägsta kvart"}</div>
                 <div class="ek-stat-val-row">
                   <span class="ek-stat-val" style="color: var(--success-color, #2e7d32);">${this._formatValue(stats.min)}</span>
                   <span class="ek-stat-unit">${escapeHtml(this._unitLabel(true))}</span>
                 </div>
+                <div class="ek-stat-sub">${isMultiDayTimeline || this._state.viewMode === "7d" ? escapeHtml(stats.minTime) : `kl. ${escapeHtml(stats.minTime)}`}</div>
               </div>
 
               <div class="ek-stat-card ek-stat-avg">
-                <div class="ek-stat-top">
-                  <span>${isZoomed ? "Medel (utsnitt)" : "Medelpris"}</span>
-                  <span>${
-                    stats.diffPrevAvg !== null
-                      ? `${stats.diffPrevAvg >= 0 ? "+" : ""}${this._formatValue(stats.diffPrevAvg, true)} mot föreg.`
-                      : ""
-                  }</span>
-                </div>
+                <div class="ek-stat-label">${isZoomed ? "Medel (utsnitt)" : "Medelpris"}</div>
                 <div class="ek-stat-val-row">
                   <span class="ek-stat-val">${this._formatValue(stats.avg)}</span>
                   <span class="ek-stat-unit">${escapeHtml(this._unitLabel(true))}</span>
                 </div>
+                <div class="ek-stat-sub">${
+                  stats.diffPrevAvg !== null
+                    ? `${stats.diffPrevAvg >= 0 ? "+" : ""}${this._formatValue(stats.diffPrevAvg, true)} mot föreg.`
+                    : "Dygnssnitt"
+                }</div>
               </div>
 
               <div class="ek-stat-card ek-stat-high">
-                <div class="ek-stat-top">
-                  <span>${this._state.viewMode === "7d" ? "Högst (7d)" : isZoomed ? "Högst (utsnitt)" : "Högsta kvart"}</span>
-                  <span class="ek-stat-time">${escapeHtml(stats.maxTime)}</span>
-                </div>
+                <div class="ek-stat-label">${this._state.viewMode === "7d" ? "Högst (7d)" : isZoomed ? "Högst (utsnitt)" : "Högsta kvart"}</div>
                 <div class="ek-stat-val-row">
                   <span class="ek-stat-val" style="color: var(--error-color, #d32f2f);">${this._formatValue(stats.max)}</span>
                   <span class="ek-stat-unit">${escapeHtml(this._unitLabel(true))}</span>
                 </div>
+                <div class="ek-stat-sub">${isMultiDayTimeline || this._state.viewMode === "7d" ? escapeHtml(stats.maxTime) : `kl. ${escapeHtml(stats.maxTime)}`}</div>
               </div>
             </div>
           `
@@ -1466,6 +1494,9 @@ class ElprisKvartCard extends HTMLElement {
     `;
 
     this._bindEvents(todayIso, tomorrowIso, fullSeries.length);
+    requestAnimationFrame(() => {
+      this.dispatchEvent(new Event("iron-resize", { bubbles: true, composed: true }));
+    });
   }
 
   /**

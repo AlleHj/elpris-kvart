@@ -1,6 +1,7 @@
-# Version: 2026-12-06 - Asynkron statisk registrering av Lovelace-kortet elpris-kvart-card.js
+# Version: 2026-12-07 - Asynkron statisk registrering av elpris-kvart-card.js med innehållshash för automatisk cache-busting
 """Hanterar registrering av integrationens inbyggda Lovelace Custom Card i Home Assistant."""
 
+import hashlib
 import logging
 from pathlib import Path
 
@@ -26,15 +27,33 @@ def get_card_file_path() -> Path:
     return Path(__file__).parent / "frontend" / CARD_FILENAME
 
 
+def _compute_card_content_hash(card_path: Path) -> str | None:
+    """Kontrollerar att kortfilen finns på disk och beräknar en kort SHA-256-hash av innehållet.
+
+    Körs alltid i en bakgrundstråd via hass.async_add_executor_job så att händelseloopen
+    hålls fri från blockerande fil-I/O.
+
+    Args:
+        card_path: Sökväg till JavaScript-filen på disk.
+
+    Returns:
+        De första 8 tecknen av filens SHA-256-hash, eller None om filen saknas.
+    """
+    if not card_path.is_file():
+        return None
+    digest = hashlib.sha256(card_path.read_bytes()).hexdigest()
+    return digest[:8]
+
+
 async def async_register_frontend(hass: HomeAssistant, sw_version: str) -> bool:
     """Registrerar kortets statiska JS-resurs och laddar in den automatiskt i Lovelace.
 
-    Funktionen är idempotent och säker att anropa även i lättviktiga testmiljöer där
-    Home Assistants HTTP- eller Frontend-komponent inte har startats.
+    Funktionen är idempotent och inkluderar en innehållshash i query-strängen (?v=...)
+    så att webbläsaren automatiskt hämtar den senaste versionen när kortfilen har uppdaterats.
 
     Args:
         hass: Home Assistant-instansen.
-        sw_version: Integrationens versionssträng som används för cache-busting (?v=...).
+        sw_version: Integrationens versionssträng.
 
     Returns:
         True om kortet registrerades (eller redan var registrerat), annars False.
@@ -43,9 +62,11 @@ async def async_register_frontend(hass: HomeAssistant, sw_version: str) -> bool:
         return True
 
     card_path = get_card_file_path()
-    # Kör filsystemskontroll via executor så att händelseloopen aldrig blockeras
-    file_exists = await hass.async_add_executor_job(card_path.is_file)
-    if not file_exists:
+    # Kör filkontroll och hashberäkning via executor så att händelseloopen aldrig blockeras
+    content_hash = await hass.async_add_executor_job(
+        _compute_card_content_hash, card_path
+    )
+    if content_hash is None:
         _LOGGER.warning(
             "Kortfilen %s saknas på disk; hoppar över frontend-registrering.",
             card_path,
@@ -69,7 +90,7 @@ async def async_register_frontend(hass: HomeAssistant, sw_version: str) -> bool:
         ]
     )
 
-    versioned_url = f"{CARD_URL_PATH}?v={sw_version}"
+    versioned_url = f"{CARD_URL_PATH}?v={sw_version}-{content_hash}"
     if DATA_EXTRA_MODULE_URL in hass.data:
         add_extra_js_url(hass, versioned_url)
 

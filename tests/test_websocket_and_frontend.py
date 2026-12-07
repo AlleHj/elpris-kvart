@@ -524,7 +524,10 @@ async def test_frontend_card_static_registration_idempotent(
     assert registered_configs[0].url_path == CARD_URL_PATH
     assert registered_configs[0].path == str(card_file)
     assert registered_configs[0].cache_headers is False
-    assert f"{CARD_URL_PATH}?v=1.6.0" in hass.data[DATA_EXTRA_MODULE_URL]
+    assert any(
+        url.startswith(f"{CARD_URL_PATH}?v=1.6.0-")
+        for url in hass.data[DATA_EXTRA_MODULE_URL]
+    )
 
 
 async def test_real_card_js_bundle_features_and_setup_registration(
@@ -537,13 +540,14 @@ async def test_real_card_js_bundle_features_and_setup_registration(
     assert card_path.is_file(), f"Saknar kortfil på disk: {card_path}"
 
     js_source = card_path.read_text(encoding="utf-8")
-    assert js_source.startswith("// Version: 2026-12-06")
+    assert js_source.startswith("// Version: 2026-12-")
 
-    # Kontrollera Web Components, editor och Lovelace customCards-registrering
+    # Kontrollera Web Components, rows: "auto" för Sections, editor och Lovelace customCards-registrering
     required_snippets = [
         'const CARD_TAG = "elpris-kvart-card"',
         'const EDITOR_TAG = "elpris-kvart-card-editor"',
         "const WINDOW_OPTIONS = [0, 2, 3, 4, 5, 6]",
+        'rows: "auto"',
         "static getConfigElement()",
         "static getStubConfig()",
         "window.customCards",
