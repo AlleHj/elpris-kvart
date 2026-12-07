@@ -1,6 +1,11 @@
 {
   "domain": "elpris_kvart",
   "name": "Elpris Kvart",
+  "after_dependencies": [
+    "frontend",
+    "http",
+    "websocket_api"
+  ],
   "codeowners": [
     "@AlleHj"
   ],
