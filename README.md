@@ -1,6 +1,6 @@
 # Elpris Kvart (Home Assistant Integration & Dashboard-kort)
 
-![Version](https://img.shields.io/badge/version-1.6.1-blue.svg)
+![Version](https://img.shields.io/badge/version-1.7.0-blue.svg)
 ![Home Assistant](https://img.shields.io/badge/home%20assistant-component-orange.svg)
 
 **Elpris Kvart** är en anpassad integration (Custom Component) för Home Assistant som hämtar svenska elpriser (spotpriser) med 15-minuters upplösning (kvartspriser), skapar **13 färdiga sensorer** (både exkl. och inkl. 25 % moms samt dagens snittpris) och levererar ett **inbyggt, interaktivt Lovelace Dashboard-kort (`custom:elpris-kvart-card`)** med visuell kortredigerare – helt utan extra tillägg eller manuell resursregistrering.
